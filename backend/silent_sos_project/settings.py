@@ -1,5 +1,6 @@
 """Django settings for silent_sos_project."""
 import os
+import urllib.parse
 from pathlib import Path
 
 try:
@@ -63,12 +64,41 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'silent_sos_project.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+if DATABASE_URL:
+    _parsed_db = urllib.parse.urlparse(DATABASE_URL)
+    _db_query = urllib.parse.parse_qs(_parsed_db.query)
+    _db_options = {}
+    if 'sslmode' in _db_query and _db_query['sslmode']:
+        _db_options['sslmode'] = _db_query['sslmode'][0]
+    elif _parsed_db.hostname not in (None, 'localhost', '127.0.0.1'):
+        _db_options['sslmode'] = 'require'
+
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': _parsed_db.path.lstrip('/'),
+            'USER': _parsed_db.username or '',
+            'PASSWORD': _parsed_db.password or '',
+            'HOST': _parsed_db.hostname or '',
+            'PORT': str(_parsed_db.port or 5432),
+            **({'OPTIONS': _db_options} if _db_options else {}),
+        }
     }
-}
+elif os.environ.get('VERCEL'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': Path('/tmp/silent_sos_db.sqlite3'),
+        }
+    }
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = []
 
@@ -79,7 +109,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path('/tmp/media') if os.environ.get('VERCEL') else (BASE_DIR / 'media')
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CORS_ALLOW_ALL_ORIGINS = True
